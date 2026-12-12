@@ -262,6 +262,7 @@ function card(m){const c=cadeia(m),late=atrasada(m),meu=S.view==='hoje';
  ${c.length&&!meu?`<div class="up">${esc(c.join(' › '))}</div>`:''}
  <h3>${esc(m.texto)}</h3>
  <div class="meta">${m.prazo?`<span class="${late?'bad':'d'}">${late?'Atrasada · ':''}${esc(fd(m.prazo))}</span>`:''}${meu?'':`<span>${esc(m.resp||'Sem responsável')}</span>`}${m.sub&&!meu?`<span>${esc(m.sub)}</span>`:''}${m.origem==='Nova demanda'?'<span>Nova demanda</span>':''}${pill(m.estado||'A fazer')}</div>
+ ${m.apoio||m.superv?`<p class="pe">${m.apoio?`<em>Apoio:</em> ${esc(m.apoio)}`:''}${m.apoio&&m.superv?' · ':''}${m.superv?`<em>Supervisiona:</em> ${esc(m.superv)}`:''}</p>`:''}
  ${m.prontoE?(meu?`<details class="pe"><summary>Como sei que está pronto?</summary>${esc(m.prontoE)}</details>`:`<p class="pe"><em>Pronto é:</em> ${esc(m.prontoE)}</p>`):''}
  ${m.estado==='Preciso de ajuda'&&m.ajuda?`<p class="ajuda"><b>Precisa de:</b> ${esc(m.ajuda)}</p>`:''}
  ${m.estado==='Não feito'&&m.nota?`<p class="pe"><em>Porquê:</em> ${esc(m.nota)}</p>`:''}
@@ -330,10 +331,13 @@ function vVisao(){
  const semanas=[];for(let i=7;i>=0;i--)semanas.push(addD(seg(hoje()),-7*i));
  const evo=semanas.map(s=>{const a=todas.filter(m=>m.nivel!=='trimestre'&&naSemana(m,s));const f=a.filter(m=>m.estado==='Feito').length;return{s,t:a.length,f}});
  const mx=Math.max(1,...evo.map(e=>e.t));
- const tri=pers().map(p=>{const ms=todas.filter(m=>m.nivel==='trimestre'&&m.periodo===p.id);const pc=ms.length?Math.round(ms.reduce((a,m)=>a+prog(m),0)/ms.length):0;
+ const feitasP=p=>Object.values(S.metas).filter(m=>m.nivel!=='trimestre'&&m.estado==='Feito'&&m.prazo>=p.inicio&&m.prazo<=p.fim);
+ const tri=pers().map(p=>{const ms=todas.filter(m=>m.nivel==='trimestre'&&m.periodo===p.id);const nf=feitasP(p).length;const pc=ms.length?Math.round(ms.reduce((a,m)=>a+prog(m),0)/ms.length):0;
   const now=hoje()>=p.inicio&&hoje()<=p.fim;const dt=Math.max(0,Math.min(100,Math.round((pd(hoje())-pd(p.inicio))/(pd(p.fim)-pd(p.inicio))*100)));
-  return `<div class="tri${now?' now':''}">${now?'<span class="tag">Agora</span>':''}<h3>${esc(p.nome)}</h3><p>${esc(fd(p.inicio))} a ${esc(fd(p.fim))} · ${ms.length} metas</p>${bar(pc)}<p style="margin:6px 0 0">${pc}% das metas${now?` · ${dt}% do tempo passou`:''}</p></div>`}).join('');
- const lista=a=>a.length?a.map(m=>`<div class="row"><div class="t">${esc(m.texto)}<small>${esc(m.resp||'')}${m.prazo?' · até '+esc(fd(m.prazo)):''}${atrasada(m)?' · atrasada':''}</small></div><div class="v">${prog(m)}%</div>${bar(prog(m),prog(m)===100)}</div>`).join(''):'<div class="empty">Sem metas aqui.</div>';
+  return `<div class="tri${now?' now':''}">${now?'<span class="tag">Agora</span>':''}<h3>${esc(p.nome)}</h3><p>${esc(fd(p.inicio))} a ${esc(fd(p.fim))} · ${ms.length} metas</p>${bar(pc)}<p style="margin:6px 0 0">${pc}% das metas${now?` · ${dt}% do tempo passou`:''}</p><p style="margin:2px 0 0;color:var(--ok);font-weight:700">${nf} tarefas feitas</p></div>`}).join('');
+ const LF=feitasP(tr).sort((a,b)=>(b.prazo||'').localeCompare(a.prazo||''));
+ const feitoBox=`<div class="box" style="margin-bottom:22px"><h2 style="color:var(--ok)">Feito no ${esc(tr.nome)}</h2><p class="s">${LF.length} tarefas marcadas como feitas${LF.length?' · as mais recentes primeiro':''}</p>${LF.slice(0,S.verFeitas?999:10).map(m=>`<div class="row" data-act="ver" data-id="${esc(m.id)}" role="button" tabindex="0"><div class="t">✓ ${esc(m.texto)}<small>${esc(m.resp||'')}${m.prazo?' · '+esc(fd(m.prazo)):''}${m.sub?' · '+esc(m.sub):''}</small></div></div>`).join('')}${LF.length>10?`<button type="button" class="lnk" data-act="verFeitas">${S.verFeitas?'Mostrar menos':'Ver as '+LF.length}</button>`:''}${LF.length?'':'<div class="empty">Ainda nada marcado como feito neste trimestre.</div>'}</div>`;
+ const lista=a=>a.length?a.map(m=>`<div class="row"><div class="t">${esc(m.texto)}<small>${esc(m.resp||'')}${m.apoio?' com '+esc(m.apoio):''}${m.superv?' · supervisiona '+esc(m.superv):''}${m.prazo?' · até '+esc(fd(m.prazo)):''}${atrasada(m)?' · atrasada':''}</small></div><div class="v">${prog(m)}%</div>${bar(prog(m),prog(m)===100)}</div>`).join(''):'<div class="empty">Sem metas aqui.</div>';
  return `<div class="hd"><div><h1>A escola esta semana</h1><p>Estratégico (trimestre), táctico (mês) e operacional (semana), lado a lado.</p></div>${wkBar()}</div>
  ${filtros()}
  <div class="kp"><div class="hot"><b>${daSem.length?Math.round(feitas/daSem.length*100):0}%</b><span>da semana feito (${feitas} de ${daSem.length})</span></div><button type="button" data-act="ir" data-v="prob"><b style="color:${lates?'var(--er)':'inherit'}">${lates}</b><span>atrasadas · ver quais</span></button><button type="button" data-act="ir" data-v="prob"><b style="color:${aj?'var(--hp)':'inherit'}">${aj}</b><span>pedidos de ajuda · ver quais</span></button><button type="button" data-act="ir" data-v="prob"><b>${Lsr.length}</b><span>sem responsável</span></button></div>
@@ -342,6 +346,7 @@ function vVisao(){
   <div class="box"><h2 style="color:var(--hp)">Pedidos de ajuda em aberto</h2><p class="s">${pe.length+Laj.length}</p>${pe.slice(0,4).map(x=>`<div class="row"><div class="t" data-act="tab" data-v="ajuda" role="button" tabindex="0">${esc(x.texto)}<small>${esc(x.de)} · para ${esc(x.para)}</small></div>${gere()||x.de===(S.me&&S.me.nome)?`<button type="button" class="sm" data-act="resolvido" data-id="${esc(x.id)}">Resolvido</button>`:''}</div>`).join('')}${pe.length+Laj.length?'':'<div class="empty">Nada em aberto.</div>'}</div></div>`})()}
  <div class="sec"><h2>Ano lectivo 2026/2027</h2></div>
  <div class="yr">${tri}</div>
+ ${feitoBox}
  ${S.config.periodos?'':'<p class="note" style="margin:-12px 0 18px">Datas dos trimestres a confirmar pela direcção (separador Acessos).</p>'}
  <div class="grid3">
  <div class="box"><h2>Estratégico · ${esc(tr.nome)}</h2><p class="s">O que a escola quer ter feito no fim do trimestre</p>${lista(metasT)}</div>
@@ -476,6 +481,7 @@ function formMeta(m,pre){
  ${m.nivel!=='trimestre'?`<label class="w">Meta acima<select name="pai" ${so?'disabled':''}>${opt(pais.map(x=>[x.id,x.texto]),m.pai||'',m.nivel==='mes'?'Sem meta do trimestre':'Sem meta do mês (nova demanda)')}</select></label>`:''}
  <label>Responsável<select name="resp" ${so||eq?'disabled':''}>${opt(equipaL().map(e=>e.nome),m.resp||'','Escolher…')}</select></label>
  <label>Apoio<input name="apoio" value="${esc(m.apoio||'')}" ${so?'readonly':''} placeholder="Nomes, separados por vírgula"></label>
+ <label>Supervisiona e avalia<select name="superv" ${so?'disabled':''}>${opt(equipaL().map(e=>e.nome),m.superv||'','Ninguém')}</select></label>
  <label>Subsistema<select name="sub" ${so?'disabled':''}>${opt(SUBS,m.sub||'')}</select></label>
  <label>Área<select name="area" ${so?'disabled':''}>${opt(AREAS,m.area||'','Escolher…')}</select></label>
  <label>Programa<select name="programa" ${so?'disabled':''}>${opt(PROGS,m.programa||'','Escolher…')}</select></label>
@@ -492,7 +498,7 @@ function formMeta(m,pre){
   const d=Object.fromEntries(fd0.entries());const id=m.id||uid('m');
   const nivel=d.nivel||m.nivel;const prazo=d.prazo||m.prazo||'';
   const periodo=nivel==='semana'?seg(prazo):nivel==='mes'?mesDe(prazo):((triDe(prazo)||{}).id||'');
-  const base=so?{}:{texto:d.texto,prontoE:d.prontoE||'',pai:d.pai??m.pai??'',resp:eq?S.me.nome:(d.resp||m.resp||''),apoio:d.apoio||'',sub:d.sub||m.sub,area:d.area||m.area||'',programa:d.programa||m.programa||'',prazo,nivel,periodo};
+  const base=so?{}:{texto:d.texto,prontoE:d.prontoE||'',pai:d.pai??m.pai??'',resp:eq?S.me.nome:(d.resp||m.resp||''),apoio:d.apoio||'',superv:d.superv??m.superv??'',sub:d.sub||m.sub,area:d.area||m.area||'',programa:d.programa||m.programa||'',prazo,nivel,periodo};
   const est=d.estado||m.estado||'A fazer';
   const reg={...base,vis:eq?'todos':(d.vis||m.vis||'todos'),estado:est,nota:d.nota??m.nota??'',atualizadoEm:hoje(),atualizadoPor:S.me?S.me.nome:''};
   if(d.progresso!==undefined)reg.progresso=d.progresso===''?null:Number(d.progresso);
@@ -610,6 +616,7 @@ document.addEventListener('click',e=>{const t=e.target.closest('[data-act]');
  else if(a==='vers'){const c=versHoje();abrir(`<h2 id="dt">Versículo de hoje</h2><p class="note">Aparece a toda a equipa ao abrir a mesa, só hoje. Amanhã volta a lista automática.</p><div class="fm"><label class="w">Referência<input name="ref" required value="${esc(c.proprio?c.ref:'')}" placeholder="Ex.: Salmo 23:1 (NVI)"></label><label class="w">Texto<textarea name="texto" required>${esc(c.proprio?c.texto:'')}</textarea></label></div><div class="btns"><button type="button" class="btn g" id="cx">Fechar</button><button class="btn">Guardar</button></div>`,async f=>{if(await gravar('config','versiculo',{data:hoje(),ref:f.get('ref'),texto:f.get('texto')},true)){fechar();toast('Versículo de hoje guardado.')}});$('#cx').onclick=fechar}
  else if(a==='trazer'){if(!t.dataset.ok){t.dataset.ok=1;t.textContent='Confirmar: passar as atrasadas';return}const dw=(pd(hoje()).getDay()+6)%7,w0=dw>=5?addD(seg(hoje()),7):seg(hoje());let n=0;for(const m of Object.values(S.metas).filter(m=>m.nivel!=='trimestre'&&atrasada(m))){let np=addD(w0,Math.min(4,(pd(m.prazo).getDay()+6)%7));if(np<hoje())np=hoje();gravar('metas',m.id,{prazo:np,periodo:m.nivel==='mes'?mesDe(np):seg(np),historico:[...(m.historico||[]),{em:hoje(),por:S.me.nome,de:'prazo '+fd(m.prazo),para:'prazo '+fd(np)}].slice(-20)});n++}toast(n+' atrasadas passaram para a semana de '+fd(w0)+'.')}
  else if(a==='pedir')formPedido();
+ else if(a==='verFeitas'){S.verFeitas=!S.verFeitas;render()}
  else if(a==='ajudaok'){const m=S.metas[id];gravar('metas',id,{estado:'A andar',atualizadoEm:hoje(),atualizadoPor:S.me.nome,historico:[...(m.historico||[]),{em:hoje(),por:S.me.nome,de:'Preciso de ajuda',para:'A andar',nota:'Ajuda resolvida'}].slice(-20)}).then(ok=>ok&&toast('Ajuda resolvida. A missão voltou a "A andar".',()=>gravar('metas',id,{estado:'Preciso de ajuda'})))}
  else if(a==='ajudaresp'){const m=S.metas[id];abrir(`<h2 id="dt">Responder ao pedido de ajuda</h2><p>${esc(m.texto)}</p>${m.ajuda?`<p class="ajuda"><b>Precisa de:</b> ${esc(m.ajuda)}</p>`:''}<div class="fm"><label class="w">Resposta<textarea name="r" required>${esc(m.respostaAjuda||'')}</textarea></label></div><div class="btns"><button type="button" class="btn g" id="cx">Fechar</button><button class="btn">Guardar</button></div>`,async f=>{if(await gravar('metas',id,{respostaAjuda:f.get('r'),atualizadoEm:hoje(),atualizadoPor:S.me.nome})){fechar();toast('Resposta guardada. '+(m.resp||'A pessoa')+' vê-a na sua semana.')}});$('#cx').onclick=fechar}
  else if(a==='tab')location.hash=t.dataset.v;
