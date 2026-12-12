@@ -202,7 +202,10 @@ const AREAS=['Pedagógica','Programas extras','Eventos','Famílias','Financeira'
 const PROGS=['Programa pedagógico','Programas extras','Gestão e eventos'];
 const NIV={trimestre:'Trimestre',mes:'Mês',semana:'Semana'};
 const NIVEIS={direccao:'Direcção',coordenacao:'Coordenação',equipa:'Equipa',consulta:'Consulta'};
-const TABS=[['hoje','A minha semana'],['visao','Visão'],['plano','Plano'],['equipa','Equipa'],['agenda','Agenda'],['pulso','Pulso da escola'],['acessos','Acessos']];
+const TABS=[['hoje','A minha semana'],['visao','A escola'],['ajuda','Pedidos de ajuda'],['pais','Voz dos pais'],['agenda','Agenda'],['plano','Plano'],['equipa','Equipa'],['pulso','Pulso'],['acessos','Acessos']];
+const TODOS_TABS=['hoje','visao','ajuda','pais','agenda'],GERE_TABS=['plano','equipa','pulso'];
+const VIS={todos:'Toda a escola',coordenacao:'Coordenação e direcção',direccao:'Só a direcção'};
+const visOpts=()=>Object.entries(VIS).filter(([k])=>k!=='direccao'||isDir());
 const PULSO=[['cobranca','Taxa de cobrança do mês','%'],['aberto','Valor em aberto no mês','Kz'],['comprov','Comprovativos por confirmar',''],['activos','Alunos activos',''],['inactivos','Alunos inactivos',''],['novas','Matrículas novas no ano',''],['reconf','Reconfirmações',''],['presenca','Presença da semana','%'],['media','Média geral do trimestre',''],['notas','Notas lançadas vs previstas','%'],['relat','Relatórios de aluno no trimestre',''],['avisos','Avisos enviados aos pais','']];
 const PER0=[{id:'2026-27-T1',nome:'1.º trimestre',inicio:'2026-09-01',fim:'2026-12-23'},{id:'2026-27-T2',nome:'2.º trimestre',inicio:'2027-01-04',fim:'2027-04-09'},{id:'2026-27-T3',nome:'3.º trimestre',inicio:'2027-04-19',fim:'2027-07-16'}];
 
@@ -210,7 +213,7 @@ const VERS=[['Colossenses 3:23','Tudo o que fizer, faça de todo o coração, co
 function versHoje(){const c=S.config.versiculo;if(c&&c.data===hoje()&&c.ref)return{ref:c.ref,texto:c.texto||'',proprio:true};
  const d=Math.floor(pd(hoje()).getTime()/864e5);const v=VERS[((d%VERS.length)+VERS.length)%VERS.length];return{ref:v[0],texto:v[1]}}
 /* ---------- estado ---------- */
-const S={metas:{},agenda:{},equipa:{},pulso:{},acessos:{},config:{},me:null,demo:!CFG,ready:false,login:false,semAcesso:'',
+const S={metas:{},agenda:{},equipa:{},pulso:{},acessos:{},config:{},pedidos:{},pais:{},_m:null,me:null,demo:!CFG,ready:false,login:false,semAcesso:'',
  view:'hoje',semana:seg(hoje()),pessoa:'',f:{pessoa:'',sub:'',area:'',estado:'',q:''},aberto:{},mostrarPassado:false};
 try{const f=JSON.parse(localStorage.getItem('mesa-filtros')||'null');if(f)Object.assign(S.f,f)}catch(e){}
 
@@ -219,6 +222,7 @@ const triDe=s=>pers().find(p=>s>=p.inicio&&s<=p.fim)||null;
 const nv=()=>S.me?S.me.nivel:'consulta';
 const isDir=()=>nv()==='direccao';
 const gere=()=>nv()==='direccao'||nv()==='coordenacao';
+const veV=x=>{const v=x.vis||'todos';return isDir()||(gere()&&v!=='direccao')||v==='todos'||(x.deEmail&&S.me&&x.deEmail===S.me.email)||(x.de&&S.me&&x.de===S.me.nome&&S.demo)};
 const podeMudar=m=>gere()||(nv()==='equipa'&&m.resp===S.me.nome);
 const fechado=m=>m.estado==='Feito'||m.estado==='Não feito';
 const atrasada=m=>!fechado(m)&&m.prazo&&m.prazo<hoje();
@@ -237,10 +241,11 @@ const cadeia=m=>{const r=[];let p=S.metas[m.pai],i=0;while(p&&i++<4){r.unshift(p
 /* ---------- gravar (demo em memória ou Firebase) ---------- */
 let DB=null;
 async function gravar(col,id,dados,inteiro){
+ if(S.demo&&S._m&&S._m[col]){const T=S._m[col];T[id]=inteiro?Object.assign({id},dados):Object.assign({},T[id]||{id},dados);render();return true}
  if(S.demo){S[col][id]=inteiro?Object.assign({id},dados):Object.assign({},S[col][id]||{id},dados);render();return true}
  try{const ref=DB.collection(col).doc(id);if(inteiro)await ref.set(dados);else await ref.set(dados,{merge:true});return true}
  catch(e){toast('Não foi possível guardar: '+(e.code==='permission-denied'?'sem permissão para isto':e.message));return false}}
-async function apagar(col,id){if(S.demo){delete S[col][id];render();return}
+async function apagar(col,id){if(S.demo){if(S._m&&S._m[col])delete S._m[col][id];delete S[col][id];render();return}
  try{await DB.collection(col).doc(id).delete()}catch(e){toast('Não foi possível apagar: sem permissão')}}
 
 /* ---------- toast com desfazer ---------- */
@@ -296,6 +301,7 @@ function vHoje(){
  ${outro?'':`<div class="vs"><div class="lb">Versículo do dia</div><p>${esc(v.texto)}</p><small>${esc(v.ref)}${v.proprio?'':' · em resumo'}</small>${isDir()?'<br><button type="button" data-act="vers">Escrever o versículo de hoje</button>':''}</div>`}
  ${outro?`<div class="back"><button type="button" class="lnk" data-act="minha">← Voltar à minha semana</button></div>`:''}${gere()?`<div class="filt"><select id="ver-pessoa" aria-label="Ver a semana de"><option value="">Ver a semana de…</option>${equipaL().map(e=>`<option ${p===e.nome?'selected':''}>${esc(e.nome)}</option>`).join('')}</select></div>`:''}
  <div class="prg"><div class="l"><h2>${outro?'Metas da semana de '+esc(p):'As minhas metas da semana'}</h2><b>${nok} de ${tot}</b></div><small>${esc(wkLabel(w))} · lançadas todas as segundas-feiras</small>${bar(pc,1)}</div>
+ <div style="margin:0 0 14px"><button type="button" class="btn g" data-act="pedir" style="width:100%">Pedir ajuda</button></div>
  ${tot&&!abertas.length?'<div class="feito-tudo">Tudo feito esta semana. Obrigado!</div>':''}
  ${abertas.map(m=>ckRow(m,w)).join('')}
  ${!tot?`<div class="empty">${p?'As metas desta semana ainda não foram lançadas. Chegam na segunda-feira.':'Escolha um colaborador.'}</div>`:''}
@@ -329,6 +335,9 @@ function vVisao(){
  return `<div class="hd"><div><h1>A escola esta semana</h1><p>Estratégico (trimestre), táctico (mês) e operacional (semana), lado a lado.</p></div>${wkBar()}</div>
  ${filtros()}
  <div class="kp"><div class="hot"><b>${daSem.length?Math.round(feitas/daSem.length*100):0}%</b><span>da semana feito (${feitas} de ${daSem.length})</span></div><button type="button" data-act="ir" data-v="prob"><b style="color:${lates?'var(--er)':'inherit'}">${lates}</b><span>atrasadas · ver quais</span></button><button type="button" data-act="ir" data-v="prob"><b style="color:${aj?'var(--hp)':'inherit'}">${aj}</b><span>pedidos de ajuda · ver quais</span></button><button type="button" data-act="ir" data-v="prob"><b>${Lsr.length}</b><span>sem responsável</span></button></div>
+ ${(()=>{const pa=Object.values(S.pais).filter(x=>x.tipo==='Reclamação'&&x.estado!=='Resolvido').sort((a,b)=>(b.quantas||0)-(a.quantas||0)).slice(0,3);const pe=Object.values(S.pedidos).filter(x=>x.estado==='Aberto');
+  return `<div class="prob" style="margin-top:4px"><div class="box"><h2>Voz dos pais: merece atenção</h2><p class="s">${pa.length?'Os temas com mais famílias':'Sem reclamações em aberto.'}</p>${pa.map(x=>`<div class="row" data-act="tab" data-v="pais" role="button" tabindex="0"><div class="t">${esc(x.tema)}<small>${x.quantas?esc(x.quantas)+' famílias · ':''}${esc(x.sub||'')}${x.resp?' · '+esc(x.resp):''}</small></div></div>`).join('')}</div>
+  <div class="box"><h2 style="color:var(--hp)">Pedidos de ajuda em aberto</h2><p class="s">${pe.length+Laj.length}</p>${pe.slice(0,4).map(x=>`<div class="row" data-act="tab" data-v="ajuda" role="button" tabindex="0"><div class="t">${esc(x.texto)}<small>${esc(x.de)} · para ${esc(x.para)}</small></div></div>`).join('')}${pe.length+Laj.length?'':'<div class="empty">Nada em aberto.</div>'}</div></div>`})()}
  <div class="sec"><h2>Ano lectivo 2026/2027</h2></div>
  <div class="yr">${tri}</div>
  ${S.config.periodos?'':'<p class="note" style="margin:-12px 0 18px">Datas dos trimestres a confirmar pela direcção (separador Acessos).</p>'}
@@ -341,6 +350,57 @@ function vVisao(){
  <div class="prob"><div class="box"><h2 style="color:var(--er)">Atrasadas</h2><p class="s">${Lat.length} · as mais antigas primeiro</p>${mini(Lat)}</div><div class="box"><h2 style="color:var(--hp)">Pedidos de ajuda</h2><p class="s">${Laj.length}</p>${mini(Laj)}</div><div class="box"><h2>Sem responsável</h2><p class="s">${Lsr.length} · dê um nome a cada uma</p>${mini(Lsr)}</div></div>
  <div class="box"><h2>Evolução das últimas 8 semanas</h2><p class="s">Verde: feito. Azul-claro: o resto do que estava planeado.</p>
  <div class="evo">${evo.map(e=>`<div><b>${e.t?Math.round(e.f/e.t*100)+'%':'–'}</b><div class="col" style="height:${Math.max(4,e.t/mx*120)}px"><i style="height:${e.t?e.f/e.t*100:0}%"></i></div><small>${esc(fd(e.s))}</small></div>`).join('')}</div></div>`}
+
+function vAjuda(){const ab=Object.values(S.pedidos).filter(x=>x.estado==='Aberto').sort((a,b)=>(a.quando==='Hoje'?0:1)-(b.quando==='Hoje'?0:1)||(a.criadoEm||'').localeCompare(b.criadoEm||''));
+ const rs=Object.values(S.pedidos).filter(x=>x.estado==='Resolvido'&&(x.resolvidoEm||'')>=addD(hoje(),-14)).sort((a,b)=>(b.resolvidoEm||'').localeCompare(a.resolvidoEm||''));
+ const mt=Object.values(S.metas).filter(m=>m.estado==='Preciso de ajuda');
+ const meuP=x=>S.me&&(x.de===S.me.nome);
+ const pc=x=>`<article class="cd help"><h3>${esc(x.texto)}</h3><div class="meta"><span>${esc(x.de)}</span><span>Para: ${esc(x.para)}</span>${x.sub?`<span>${esc(x.sub)}</span>`:''}<span class="${x.quando==='Hoje'?'bad':'d'}">${esc(x.quando||'')}</span>${(x.vis||'todos')!=='todos'?`<span>${esc(VIS[x.vis])}</span>`:''}</div>
+ ${(x.ajudantes||[]).length?`<p class="pe"><em>Vão ajudar:</em> ${esc(x.ajudantes.join(', '))}</p>`:''}${x.resposta?`<p class="pe"><em>Resposta:</em> ${esc(x.resposta)}</p>`:''}
+ ${x.estado==='Aberto'?`<div class="acts">${!meuP(x)&&!(x.ajudantes||[]).includes(S.me&&S.me.nome)?`<button type="button" data-act="euajudo" data-id="${esc(x.id)}">Eu ajudo</button>`:''}${meuP(x)||gere()?`<button type="button" data-act="resolvido" data-id="${esc(x.id)}" data-v="Feito">Resolvido</button>`:''}${gere()?`<button type="button" data-act="responder" data-id="${esc(x.id)}">Responder</button>`:''}</div>`:''}</article>`;
+ return `<div class="hd"><div><h1>Pedidos de ajuda</h1><p>Qualquer pessoa da escola pode pedir ajuda. Quem pode, oferece-se. A coordenação responde.</p></div><button type="button" class="btn" data-act="pedir">+ Pedir ajuda</button></div>
+ <div class="sec hp"><h2>Em aberto</h2><span class="n">${ab.length}</span></div>${ab.length?`<div class="cards">${ab.map(pc).join('')}</div>`:'<div class="empty">Nenhum pedido em aberto.</div>'}
+ ${mt.length?`<div class="sec hp"><h2>Missões em que alguém pediu ajuda</h2><span class="n">${mt.length}</span></div><div class="box">${mt.map(m=>`<div class="row" data-act="ver" data-id="${esc(m.id)}" role="button" tabindex="0"><div class="t">${esc(m.texto)}<small>${esc(m.resp)}${m.ajuda?' · '+esc(m.ajuda):''}</small></div></div>`).join('')}</div>`:''}
+ ${rs.length?`<div class="sec"><h2>Resolvidos nas últimas 2 semanas</h2><span class="n">${rs.length}</span></div><div class="cards">${rs.map(x=>pc(x).replace('cd help','cd done')).join('')}</div>`:''}`}
+function formPedido(){
+ abrir(`<h2 id="dt">Pedir ajuda</h2><div class="fm">
+ <label class="w">Do que precisa?<textarea name="texto" required maxlength="300" placeholder="O quê, para quando. Ex.: Preciso de alguém para ficar com a turma da creche das 10h às 11h na quarta."></textarea></label>
+ <label>Para quem<select name="para">${opt(['Coordenação','Direcção','Qualquer colega'],'Coordenação')}</select></label>
+ <label>Até quando<select name="quando">${opt(['Hoje','Esta semana','Sem pressa'],'Esta semana')}</select></label>
+ <label>Subsistema<select name="sub">${opt(SUBS,'Toda a escola')}</select></label>
+ <label>Quem vê<select name="vis">${opt(Object.entries(VIS),'todos')}</select></label>
+ <p class="note w">Assunto pessoal? Escolha "Só a direcção".</p></div>
+ <div class="btns"><button type="button" class="btn g" id="cx">Fechar</button><button class="btn">Enviar</button></div>`,
+ async f=>{const d=Object.fromEntries(f.entries());if(await gravar('pedidos',uid('p'),{texto:d.texto,para:d.para,quando:d.quando,sub:d.sub,vis:d.vis,de:S.me.nome,deEmail:S.me.email||'',estado:'Aberto',ajudantes:[],criadoEm:hoje()},true)){fechar();toast('Pedido enviado. Aparece em "Pedidos de ajuda".')}});$('#cx').onclick=fechar}
+function vPais(){const L=Object.values(S.pais);const ord=(a,b)=>(b.quantas||0)-(a.quantas||0)||(b.semana||'').localeCompare(a.semana||'');
+ const at=L.filter(x=>x.tipo==='Reclamação'&&x.estado!=='Resolvido').sort(ord),sg=L.filter(x=>x.tipo==='Sugestão'&&x.estado!=='Resolvido').sort(ord),el=L.filter(x=>x.tipo==='Elogio').sort(ord),rs=L.filter(x=>x.tipo!=='Elogio'&&x.estado==='Resolvido').sort(ord);
+ const c=x=>`<article class="cd${x.tipo==='Reclamação'&&x.estado!=='Resolvido'?' late':''}${x.estado==='Resolvido'?' done':''}"><h3>${esc(x.tema)}</h3><div class="meta"><span>${esc(x.tipo)}</span>${x.quantas?`<span>${esc(x.quantas)} famílias</span>`:''}${x.sub?`<span>${esc(x.sub)}</span>`:''}${x.semana?`<span class="d">Semana de ${esc(fd(x.semana))}</span>`:''}<span>${esc(x.estado||'Novo')}</span>${(x.vis||'todos')!=='todos'?`<span>${esc(VIS[x.vis])}</span>`:''}</div>
+ ${x.oQueFazemos?`<p class="pe"><em>O que estamos a fazer:</em> ${esc(x.oQueFazemos)}</p>`:''}${x.resp?`<p class="pe"><em>Responsável:</em> ${esc(x.resp)}</p>`:''}
+ ${gere()?`<button type="button" class="lnk" data-act="verPais" data-id="${esc(x.id)}">Abrir e editar</button>`:''}</article>`;
+ const bl=(t,a,cls)=>a.length?`<div class="sec ${cls||''}"><h2>${t}</h2><span class="n">${a.length}</span></div><div class="cards">${a.map(c).join('')}</div>`:'';
+ return `<div class="hd"><div><h1>Voz dos pais</h1><p>Reclamações, sugestões e elogios das famílias, agrupados por tema e sem nomes. Actualizado às segundas-feiras a partir do documento da direcção.</p></div>${gere()?'<button type="button" class="btn" data-act="novoPais">+ Tema</button>':''}</div>
+ ${L.length?'':'<div class="empty">Ainda sem registos. A partir de segunda-feira, os temas do documento de reclamações e sugestões passam a aparecer aqui.</div>'}
+ ${bl('Merece atenção',at,'red')}${bl('Sugestões',sg)}${bl('Elogios',el)}${bl('Resolvido',rs)}`}
+function formPais(x){const novo=!x;x=x||{tipo:'Reclamação',estado:'Novo',sub:'Toda a escola',vis:'todos',semana:seg(hoje())};
+ abrir(`<h2 id="dt">${novo?'Novo tema da voz dos pais':'Tema da voz dos pais'}</h2><p class="note">Sem nomes de pais, alunos ou colegas. Uma reclamação sobre uma pessoa concreta fica em "Só a direcção".</p><div class="fm">
+ <label>Tipo<select name="tipo">${opt(['Reclamação','Sugestão','Elogio'],x.tipo)}</select></label><label>Estado<select name="estado">${opt(['Novo','A tratar','Resolvido'],x.estado)}</select></label>
+ <label class="w">Tema<input name="tema" required maxlength="160" value="${esc(x.tema||'')}" placeholder="Ex.: Demora na entrega dos boletins"></label>
+ <label>Quantas famílias<input type="number" name="quantas" min="1" value="${esc(x.quantas??'')}"></label><label>Subsistema<select name="sub">${opt(SUBS,x.sub)}</select></label>
+ <label>Semana<input type="date" name="semana" value="${esc(x.semana||'')}"></label><label>Responsável<select name="resp">${opt(equipaL().map(e=>e.nome),x.resp||'','Escolher…')}</select></label>
+ <label class="w">O que estamos a fazer<textarea name="oQueFazemos">${esc(x.oQueFazemos||'')}</textarea></label>
+ <label>Quem vê<select name="vis">${opt(visOpts(),x.vis||'todos')}</select></label></div>
+ <div class="btns">${!novo&&isDir()?'<button type="button" class="btn r" id="del">Apagar</button>':''}<button type="button" class="btn g" id="cx">Fechar</button><button class="btn">Guardar</button></div>`,
+ async f=>{const d=Object.fromEntries(f.entries());d.quantas=d.quantas?Number(d.quantas):null;d.semana=d.semana?seg(d.semana):'';d.atualizadoEm=hoje();if(await gravar('pais',x.id||uid('v'),d,false)){fechar();toast('Guardado.')}});
+ $('#cx').onclick=fechar;const del=$('#del');if(del)del.onclick=()=>{if(del.dataset.ok){apagar('pais',x.id);fechar()}else{del.dataset.ok=1;del.textContent='Confirmar: apagar'}}}
+function formAcLote(){
+ abrir(`<h2 id="dt">Dar acesso a várias pessoas</h2><p class="note">Uma pessoa por linha: nome; e-mail; nível (equipa, coordenacao, consulta ou direccao). Sem nível fica "equipa". Quem ainda não está na equipa entra também na lista da equipa.</p>
+ <div class="fm"><label class="w">Lista<textarea name="lista" required rows="10" placeholder="Maria Joana; maria@gmail.com; equipa"></textarea></label></div>
+ <div class="btns"><button type="button" class="btn g" id="cx">Fechar</button><button class="btn">Dar acesso</button></div>`,
+ async f=>{const linhas=String(f.get('lista')).split('\n').map(l=>l.split(/[;,\t]/).map(x=>x.trim())).filter(l=>l.length>=2&&l[1].includes('@'));let n=0;
+  for(const[nome,email,nivel0]of linhas){const nivel=NIVEIS[(nivel0||'').toLowerCase()]?(nivel0||'').toLowerCase():'equipa';
+   if(!equipaL().some(e=>e.nome===nome))await gravar('equipa',nome.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g,'-'),{nome,ordem:99,funcao:''},false);
+   if(await gravar('acessos',email.toLowerCase(),{nome,nivel,desde:hoje()},true))n++}
+  fechar();toast(n+' acessos dados. Cada pessoa já pode entrar com o seu e-mail.')});$('#cx').onclick=fechar}
 
 function vPlano(){
  const todas=Object.values(S.metas);const vis={};
@@ -385,7 +445,7 @@ function vPulso(){const ks=Object.keys(S.pulso).sort().reverse();const a=S.pulso
 
 function vAcessos(){if(!isDir())return '<div class="empty">Só a direcção vê este separador.</div>';
  const ac=Object.values(S.acessos).sort((a,b)=>String(a.nome).localeCompare(b.nome));
- return `<div class="hd"><div><h1>Acessos e configuração</h1><p>Quem entra, com que nível, e as datas dos trimestres.</p></div><button type="button" class="btn" data-act="novoAc">+ Dar acesso</button></div>
+ return `<div class="hd"><div><h1>Acessos e configuração</h1><p>Quem entra, com que nível, e as datas dos trimestres.</p></div><div style="display:flex;gap:10px;flex-wrap:wrap"><button type="button" class="btn g" data-act="novoAcLote">+ Várias pessoas</button><button type="button" class="btn" data-act="novoAc">+ Dar acesso</button></div></div>
  <div class="box" style="margin-bottom:18px"><h2>Níveis</h2><p class="s"><b>Direcção:</b> tudo. <b>Coordenação:</b> cria e edita metas do mês e da semana, dá baixa em tudo, mexe na agenda. <b>Equipa:</b> dá baixa nas suas missões e cria novas demandas para si. <b>Consulta:</b> só vê.</p>
  <div class="scroll"><table><thead><tr><th>Pessoa</th><th>E-mail</th><th>Nível</th><th></th></tr></thead><tbody>${ac.map(x=>`<tr><td>${esc(x.nome)}</td><td>${esc(x.id)}</td><td>${esc(NIVEIS[x.nivel]||x.nivel)}</td><td><button type="button" class="sm" data-act="verAc" data-id="${esc(x.id)}">Editar</button></td></tr>`).join('')||'<tr><td colspan="4">Ninguém ainda.</td></tr>'}</tbody></table></div></div>
  <div class="box" style="margin-bottom:18px"><h2>Pessoas da equipa</h2><p class="s">Os nomes que aparecem como responsáveis.</p><div class="scroll"><table><thead><tr><th>Nome</th><th>Função</th><th></th></tr></thead><tbody>${equipaL().map(e=>`<tr><td>${esc(e.nome)}</td><td>${esc(e.funcao||'')}</td><td><button type="button" class="sm" data-act="verEq" data-id="${esc(e.id)}">Editar</button></td></tr>`).join('')}</tbody></table></div><div class="btns"><button type="button" class="btn g" data-act="novoEq">+ Pessoa</button></div></div>
@@ -416,6 +476,7 @@ function formMeta(m,pre){
  <label>Subsistema<select name="sub" ${so?'disabled':''}>${opt(SUBS,m.sub||'')}</select></label>
  <label>Área<select name="area" ${so?'disabled':''}>${opt(AREAS,m.area||'','Escolher…')}</select></label>
  <label>Programa<select name="programa" ${so?'disabled':''}>${opt(PROGS,m.programa||'','Escolher…')}</select></label>
+ ${!eq&&gere()?`<label>Quem vê<select name="vis" ${so?'disabled':''}>${opt(visOpts(),m.vis||'todos')}</select></label>`:''}
  <label>Prazo<input type="date" name="prazo" value="${esc(m.prazo||'')}" ${so?'readonly':''} required></label>
  ${novo?'':`<label>Estado<select name="estado" ${podeMudar(m)?'':'disabled'}>${opt(ESTADOS,m.estado||'A fazer')}</select></label>`}
  ${novo?'':`<label>Progresso (%)<input type="number" name="progresso" min="0" max="100" step="5" value="${esc(m.progresso??'')}" ${podeMudar(m)?'':'readonly'}></label>`}
@@ -430,7 +491,7 @@ function formMeta(m,pre){
   const periodo=nivel==='semana'?seg(prazo):nivel==='mes'?mesDe(prazo):((triDe(prazo)||{}).id||'');
   const base=so?{}:{texto:d.texto,prontoE:d.prontoE||'',pai:d.pai??m.pai??'',resp:eq?S.me.nome:(d.resp||m.resp||''),apoio:d.apoio||'',sub:d.sub||m.sub,area:d.area||m.area||'',programa:d.programa||m.programa||'',prazo,nivel,periodo};
   const est=d.estado||m.estado||'A fazer';
-  const reg={...base,estado:est,nota:d.nota??m.nota??'',atualizadoEm:hoje(),atualizadoPor:S.me?S.me.nome:''};
+  const reg={...base,vis:eq?'todos':(d.vis||m.vis||'todos'),estado:est,nota:d.nota??m.nota??'',atualizadoEm:hoje(),atualizadoPor:S.me?S.me.nome:''};
   if(d.progresso!==undefined)reg.progresso=d.progresso===''?null:Number(d.progresso);
   if(d.ajuda!==undefined)reg.ajuda=d.ajuda;
   if(novo){Object.assign(reg,{criadoEm:hoje(),criadoPor:S.me?S.me.nome:'',origem:(eq||(!reg.pai&&nivel==='semana'))?'Nova demanda':'Plano',historico:[]});if(eq){reg.nivel='semana';reg.periodo=seg(prazo)}}
@@ -496,7 +557,7 @@ function converter(d){const out={metas:{},agenda:{},equipa:{}};const evMes={};
  (d.itens||[]).filter(x=>x.tipo==='mes').forEach(x=>{if(x.evento)evMes[x.evento]=x.id});
  for(const x of d.itens||[]){const nivel=x.tipo==='mes'?'mes':'semana';
   let resp=x.responsavel||'';if(/limpeza/i.test(resp))resp='Limpeza';
-  out.metas[x.id]={texto:x.texto,prontoE:x.prontoE||'',pai:nivel==='semana'&&x.evento&&evMes[x.evento]?evMes[x.evento]:'',resp,apoio:x.apoio||'',sub:x.sub||'Toda a escola',area:x.area||'',programa:x.area==='Pedagógica'?'Programa pedagógico':'Gestão e eventos',prazo:x.prazo||'',nivel,periodo:nivel==='mes'?mesDe(x.prazo||x.periodo):seg(x.prazo||x.periodo),estado:x.estado||'A fazer',nota:x.nota||'',origem:'Plano',atencao:x.tipo==='atencao',atualizadoEm:x.atualizadoEm||'',criadoEm:x.atualizadoEm||'',historico:[]}}
+  out.metas[x.id]={vis:'todos',texto:x.texto,prontoE:x.prontoE||'',pai:nivel==='semana'&&x.evento&&evMes[x.evento]?evMes[x.evento]:'',resp,apoio:x.apoio||'',sub:x.sub||'Toda a escola',area:x.area||'',programa:x.area==='Pedagógica'?'Programa pedagógico':'Gestão e eventos',prazo:x.prazo||'',nivel,periodo:nivel==='mes'?mesDe(x.prazo||x.periodo):seg(x.prazo||x.periodo),estado:x.estado||'A fazer',nota:x.nota||'',origem:'Plano',atencao:x.tipo==='atencao',atualizadoEm:x.atualizadoEm||'',criadoEm:x.atualizadoEm||'',historico:[]}}
  for(const a of d.agenda||[]){const{id,cartaz,...r}=a;out.agenda[id]=r}
  for(const e of d.equipa||[]){const{id,...r}=e;out.equipa[id]=r}
  return out}
@@ -510,13 +571,14 @@ function render(){
  if(!S.ready){app.innerHTML='<p>A abrir a mesa…</p>';return}
  if(S.login){nav.innerHTML='';$('#fab').hidden=true;app.innerHTML=gateHTML();bindGate();return}
  if(S.semAcesso){nav.innerHTML='';$('#fab').hidden=true;app.innerHTML=`<div class="gate"><h1>Quase lá</h1><p>Entrou como <b>${esc(S.semAcesso)}</b>, mas este e-mail ainda não tem acesso à mesa.</p><p>Peça à direcção para lhe dar acesso com este e-mail.</p><button class="btn g" type="button" id="sair2">Sair</button></div>`;$('#sair2').onclick=()=>firebase.auth().signOut();return}
- const tabs=nv()==='equipa'?[['hoje','A minha semana']]:TABS.filter(([k])=>k!=='acessos'||isDir());
+ if(S.demo&&S._m)for(const c of Object.keys(S._m))S[c]=Object.fromEntries(Object.entries(S._m[c]).filter(([,x])=>veV(x)));
+ const tabs=TABS.filter(([k])=>TODOS_TABS.includes(k)||(GERE_TABS.includes(k)&&gere())||(k==='acessos'&&isDir()));
  if(!tabs.some(([k])=>k===S.view))S.view='hoje';
  nav.hidden=tabs.length<2;nav.innerHTML=tabs.map(([k,t])=>`<a href="#${k}" class="${S.view===k?'on':''}" ${S.view===k?'aria-current="page"':''}>${t}</a>`).join('');
  $('#fab').hidden=nv()==='consulta';$('#fab').textContent=nv()==='equipa'?'+ Surgiu algo novo':'+ Nova meta ou missão';
- const V={hoje:vHoje,visao:vVisao,plano:vPlano,equipa:vEquipa,agenda:vAgenda,pulso:vPulso,acessos:vAcessos};
+ const V={hoje:vHoje,visao:vVisao,ajuda:vAjuda,pais:vPais,plano:vPlano,equipa:vEquipa,agenda:vAgenda,pulso:vPulso,acessos:vAcessos};
  const foco=document.activeElement&&document.activeElement.id;const pos=foco==='f-q'?document.activeElement.selectionStart:null;
- app.innerHTML=(S.demo?'<div class="demo"><b>Pré-visualização.</b> Os dados são os do painel actual. As 3 metas do trimestre marcadas "Exemplo" são ilustrativas, para substituir em Janeiro. Nada do que fizer aqui fica gravado.</div>':'')+V[S.view]();
+ app.innerHTML=(S.demo?'<div class="demo"><b>Pré-visualização.</b> Os dados são os do painel actual. Tudo o que diz "Exemplo" é ilustrativo. Nada do que fizer aqui fica gravado.</div>':'')+V[S.view]();
  if(foco){const el=document.getElementById(foco);if(el){el.focus();if(pos!=null&&el.setSelectionRange)el.setSelectionRange(pos,pos)}}
  whoBox()}
 function whoBox(){const w=$('#who');if(!S.me){w.textContent='';return}
@@ -544,6 +606,12 @@ document.addEventListener('click',e=>{const t=e.target.closest('[data-act]');
  else if(a==='st2'){fechar();if(t.dataset.v==='ver')formMeta(S.metas[id]);else mudarEstado(id,t.dataset.v)}
  else if(a==='vers'){const c=versHoje();abrir(`<h2 id="dt">Versículo de hoje</h2><p class="note">Aparece a toda a equipa ao abrir a mesa, só hoje. Amanhã volta a lista automática.</p><div class="fm"><label class="w">Referência<input name="ref" required value="${esc(c.proprio?c.ref:'')}" placeholder="Ex.: Salmo 23:1 (NVI)"></label><label class="w">Texto<textarea name="texto" required>${esc(c.proprio?c.texto:'')}</textarea></label></div><div class="btns"><button type="button" class="btn g" id="cx">Fechar</button><button class="btn">Guardar</button></div>`,async f=>{if(await gravar('config','versiculo',{data:hoje(),ref:f.get('ref'),texto:f.get('texto')},true)){fechar();toast('Versículo de hoje guardado.')}});$('#cx').onclick=fechar}
  else if(a==='trazer'){if(!t.dataset.ok){t.dataset.ok=1;t.textContent='Confirmar: trazer as pendentes para esta semana';return}const w0=seg(hoje());let n=0;for(const m of Object.values(S.metas).filter(m=>m.nivel==='semana'&&!fechado(m)&&m.prazo&&m.prazo<w0)){const np=addD(w0,Math.min(4,(pd(m.prazo).getDay()+6)%7));gravar('metas',m.id,{prazo:np,periodo:w0,historico:[...(m.historico||[]),{em:hoje(),por:S.me.nome,de:'prazo '+fd(m.prazo),para:'prazo '+fd(np)}].slice(-20)});n++}toast(n+' pendentes passaram para esta semana.')}
+ else if(a==='pedir')formPedido();
+ else if(a==='tab')location.hash=t.dataset.v;
+ else if(a==='novoPais')formPais();else if(a==='verPais')formPais(S.pais[id]);else if(a==='novoAcLote')formAcLote();
+ else if(a==='euajudo'){const x=S.pedidos[id];gravar('pedidos',id,{ajudantes:[...(x.ajudantes||[]),S.me.nome]}).then(ok=>ok&&toast('Obrigado! '+x.de+' vê que vai ajudar.'))}
+ else if(a==='resolvido'){gravar('pedidos',id,{estado:'Resolvido',resolvidoEm:hoje(),resolvidoPor:S.me.nome}).then(ok=>ok&&toast('Marcado como resolvido.'))}
+ else if(a==='responder'){const x=S.pedidos[id];abrir(`<h2 id="dt">Responder</h2><p>${esc(x.texto)}</p><div class="fm"><label class="w">Resposta<textarea name="r" required>${esc(x.resposta||'')}</textarea></label></div><div class="btns"><button type="button" class="btn g" id="cx">Fechar</button><button class="btn">Guardar</button></div>`,async f=>{if(await gravar('pedidos',id,{resposta:f.get('r'),respondidoPor:S.me.nome})){fechar();toast('Resposta guardada.')}});$('#cx').onclick=fechar}
  else if(a==='passado'){S.mostrarPassado=!S.mostrarPassado;render()}});
 const guardaF=()=>{try{localStorage.setItem('mesa-filtros',JSON.stringify(S.f))}catch(e){}};
 document.addEventListener('change',e=>{const id=e.target.id;
@@ -575,16 +643,20 @@ async function ligarFirebase(){
  if(auth.isSignInWithEmailLink(location.href)){let em='';try{em=localStorage.getItem('mesa-email')||''}catch(e){}
   if(em){try{await auth.signInWithEmailLink(em,location.href);history.replaceState(null,'',location.pathname+location.hash)}catch(e){S.linkPend=true}}else S.linkPend=true}
  auth.onAuthStateChanged(async u=>{unsubs.forEach(f=>f());unsubs=[];
-  Object.assign(S,{me:null,login:false,semAcesso:'',ready:false,metas:{},agenda:{},equipa:{},pulso:{},acessos:{},config:{}});
+  Object.assign(S,{me:null,login:false,semAcesso:'',ready:false,metas:{},agenda:{},equipa:{},pulso:{},acessos:{},config:{},pedidos:{},pais:{}});
   if(!u){S.login=true;S.ready=true;whoBox();render();return}
   DB=firebase.firestore();const email=(u.email||'').toLowerCase();let ac=null;
   try{const d=await DB.doc('acessos/'+email).get();ac=d.exists?d.data():null}catch(e){}
   if(!ac){try{const nome=(u.displayName||'Zoila').split(' ')[0];await DB.doc('acessos/'+email).set({nivel:'direccao',nome,desde:hoje()});ac={nivel:'direccao',nome}}catch(e){}}
   if(!ac||!NIVEIS[ac.nivel]){S.semAcesso=email;S.ready=true;$('#who').innerHTML='<button type="button" id="sair">Sair</button>';render();return}
   S.me={nome:ac.nome,nivel:ac.nivel,email};
-  const cols=['metas','agenda','equipa','pulso','config'].concat(ac.nivel==='direccao'?['acessos']:[]);let falta=cols.length;
+  const dir=ac.nivel==='direccao',ger=dir||ac.nivel==='coordenacao';
+  const porVis=c=>dir?[DB.collection(c)]:ger?[DB.collection(c).where('vis','in',['todos','coordenacao'])]:[DB.collection(c).where('vis','==','todos')];
+  const Q={metas:porVis('metas'),pais:porVis('pais'),pedidos:porVis('pedidos').concat(dir?[]:[DB.collection('pedidos').where('deEmail','==',email)]),agenda:[DB.collection('agenda')],equipa:[DB.collection('equipa')],config:[DB.collection('config')]};
+  if(ger)Q.pulso=[DB.collection('pulso')];if(dir)Q.acessos=[DB.collection('acessos')];
+  let falta=Object.values(Q).reduce((a,q)=>a+q.length,0);
   const pronto=()=>{if(--falta<=0){S.ready=true}render()};
-  for(const c of cols){let first=true;unsubs.push(DB.collection(c).onSnapshot(sn=>{const o={};sn.forEach(d=>{o[d.id]=Object.assign({id:d.id},d.data())});S[c]=o;if(first){first=false;pronto()}else if(!ov.classList.contains('on'))render()},()=>{if(first){first=false;pronto()}}))}
+  for(const[c,qs]of Object.entries(Q)){const partes=qs.map(()=>({}));qs.forEach((q,i)=>{let first=true;unsubs.push(q.onSnapshot(sn=>{const o={};sn.forEach(d=>{o[d.id]=Object.assign({id:d.id},d.data())});partes[i]=o;S[c]=Object.assign({},...partes);if(first){first=false;pronto()}else if(!ov.classList.contains('on'))render()},()=>{if(first){first=false;pronto()}}))})}
  })}
 
 /* ---------- arranque ---------- */
@@ -597,6 +669,10 @@ function arrancarDemo(){const d=converter(SEED||{});
  for(const m of Object.values(S.metas))if(m.nivel==='mes'&&!m.pai&&m.prazo<='2026-12-31')m.pai='ex1';
  S.pulso['2026-12-11']={cobranca:31,aberto:9298160,comprov:25,activos:316,inactivos:206,novas:'',reconf:322,presenca:'',media:'',notas:'',relat:1,avisos:0,nota:'Lido no painel de administração a 11/12 às 21h. Dezembro ainda a meio.'};
  S.acessos={'exemplo-direcao@escola':{id:'exemplo-direcao@escola',nome:'Zoila',nivel:'direccao'},'exemplo-creche@escola':{id:'exemplo-creche@escola',nome:'Isabel',nivel:'coordenacao'}};
+ for(const m of Object.values(S.metas))m.vis=m.vis||'todos';S.metas.ex3.vis='coordenacao';
+ S.pedidos={p1:{id:'p1',texto:'Exemplo: preciso de alguém para ficar com a turma das 10h às 11h na quarta, durante o ensaio.',de:'Juliana',para:'Qualquer colega',quando:'Esta semana',sub:'Creche',vis:'todos',estado:'Aberto',ajudantes:[],criadoEm:hoje()}};
+ S.pais={v1:{id:'v1',tipo:'Reclamação',tema:'Exemplo: os pais pedem o calendário de provas com mais antecedência',quantas:4,sub:'Primário',semana:seg(hoje()),estado:'A tratar',oQueFazemos:'Exemplo: calendário enviado às famílias até sexta.',resp:'Débora',vis:'todos'},v2:{id:'v2',tipo:'Sugestão',tema:'Exemplo: fotos dos ensaios no grupo dos pais',quantas:2,sub:'Toda a escola',semana:seg(hoje()),estado:'Novo',vis:'todos'},v3:{id:'v3',tipo:'Reclamação',tema:'Exemplo: assunto sobre uma pessoa concreta (só a direcção vê)',quantas:1,sub:'Secundário',semana:seg(hoje()),estado:'Novo',vis:'direccao'}};
+ S._m={metas:S.metas,pedidos:S.pedidos,pais:S.pais};
  S.me={nome:'Zoila',nivel:'direccao'};S.ready=true;rota()}
 if(S.demo)arrancarDemo();else ligarFirebase();
 }
